@@ -215,6 +215,19 @@ function auth_(key) {
   return { id: String(p.Id), name: String(p.Name) };
 }
 
+/** The public shape of an item. Never includes claim information. */
+function itemPub_(r) {
+  const price = r.Price === '' || r.Price === null ? null : Number(r.Price);
+  return {
+    id: String(r.Id),
+    name: String(r.Name),
+    price: isFinite(price) && price !== null ? price : null,
+    url: String(r.Url || ''),
+    remarks: String(r.Remarks || ''),
+    category: String(r.Category || ''),
+  };
+}
+
 function listPeople_(includeInactive) {
   return table_('people')
     .rows.filter((r) => r.Id && r.Name && (includeInactive || isActive_(r.Active)))
