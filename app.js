@@ -648,15 +648,13 @@
           h('p', null, t('gifts.emptyText')),
           h('a', { class: 'btn btn-primary', href: '#/browse' }, t('gifts.browse'))));
       }
-      const total = sumPrices(gifts.filter((g) => !g.removed));
       const groups = [...groupBy(gifts, (g) => g.ownerId + '\u0000' + g.ownerName).entries()]
         .sort(([a], [b]) => a.split('\u0000')[1].localeCompare(b.split('\u0000')[1]));
       show(
         head,
         h('div', { class: 'summary' },
           h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, t('gifts.count')), h('div', { class: 'stat-value' }, String(gifts.length))),
-          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, t('gifts.people')), h('div', { class: 'stat-value' }, String(groups.length))),
-          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, t('gifts.total')), h('div', { class: 'stat-value price' }, money(total)))),
+          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, t('gifts.people')), h('div', { class: 'stat-value' }, String(groups.length)))),
         groups.map(([k, list]) => {
           const [ownerId, rawName] = k.split('\u0000');
           const ownerName = ownerId ? rawName : t('common.someone');
