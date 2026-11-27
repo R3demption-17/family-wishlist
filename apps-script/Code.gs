@@ -13,7 +13,7 @@ const SHEETS = {
   people: { name: 'People', headers: ['Id', 'Name', 'Code', 'Active', 'Link'] },
   items: {
     name: 'Items',
-    headers: ['Id', 'OwnerId', 'Name', 'Price', 'Url', 'Remarks', 'Category', 'Created', 'Updated', 'Deleted'],
+    headers: ['Id', 'OwnerId', 'Name', 'Price', 'Url', 'Remarks', 'Category', 'Created', 'Updated', 'Deleted', 'Multi'],
   },
   claims: { name: 'Claims', headers: ['ItemId', 'ClaimerId', 'ClaimedAt'] },
 };
@@ -141,15 +141,35 @@ function browse_(me, personId) {
   if (personId === me.id) throw new UserError("That's your own list – no peeking! 🙈");
   const person = listPeople_().find((p) => p.id === personId);
   if (!person) throw new UserError('This person is not on the list.');
-  const claimBy = {};
-  table_('claims').rows.forEach((c) => (claimBy[String(c.ItemId)] = String(c.ClaimerId)));
+  const claims = claimsByItem_();
   const items = table_('items')
     .rows.filter((r) => String(r.OwnerId) === personId && !r.Deleted)
     .map((r) => {
-      const c = claimBy[String(r.Id)];
-      return Object.assign(itemPub_(r), { claim: c ? (c === me.id ? 'me' : 'other') : null });
+      const pub = itemPub_(r);
+      const s = claimSummary_(claims[pub.id], me.id);
+      let claim = null;
+      if (s.mine) claim = 'me';
+      else if (s.others && !pub.multi) claim = 'other';
+      return Object.assign(pub, { claim: claim, others: pub.multi ? s.others : 0 });
     });
   return { person: { id: person.id, name: person.name }, items: items };
+}
+
+/** itemId -> [claimerId, ...] */
+function claimsByItem_() {
+  const map = {};
+  table_('claims').rows.forEach((c) => {
+    const id = String(c.ItemId);
+    (map[id] = map[id] || []).push(String(c.ClaimerId));
+  });
+  return map;
+}
+
+function claimSummary_(claimers, meId) {
+  const list = claimers || [];
+  const mine = list.indexOf(meId) >= 0;
+  const others = list.filter((x) => x !== meId).filter((x, i, a) => a.indexOf(x) === i).length;
+  return { mine: mine, others: others };
 }
 
 function claim_(me, itemId) {
@@ -157,11 +177,9 @@ function claim_(me, itemId) {
   if (!item) throw new UserError('This item was removed from the list.', 'gone');
   if (String(item.OwnerId) === me.id) throw new UserError("You can't claim your own wish.");
   const t = table_('claims');
-  const existing = t.rows.find((c) => String(c.ItemId) === itemId);
-  if (existing) {
-    if (String(existing.ClaimerId) === me.id) return;
-    throw new UserError('Someone else just claimed this one.', 'taken');
-  }
+  const claimers = t.rows.filter((c) => String(c.ItemId) === itemId).map((c) => String(c.ClaimerId));
+  if (claimers.indexOf(me.id) >= 0) return;
+  if (claimers.length && !isActive_(item.Multi)) throw new UserError('Someone else just claimed this one.', 'taken');
   appendRow_(t, { ItemId: itemId, ClaimerId: me.id, ClaimedAt: new Date() });
 }
 
@@ -187,14 +205,16 @@ function gifts_(me) {
   listPeople_(true).forEach((p) => (people[p.id] = p.name));
   const items = {};
   table_('items').rows.forEach((r) => (items[String(r.Id)] = r));
+  const claims = claimsByItem_();
   return table_('claims')
     .rows.filter((c) => String(c.ClaimerId) === me.id)
     .map((c) => {
       const r = items[String(c.ItemId)];
       const base = r
         ? itemPub_(r)
-        : { id: String(c.ItemId), name: '(item no longer exists)', price: null, url: '', remarks: '', category: '' };
+        : { id: String(c.ItemId), name: '(item no longer exists)', price: null, url: '', remarks: '', category: '', multi: false };
       return Object.assign(base, {
+        others: base.multi ? claimSummary_(claims[base.id], me.id).others : 0,
         ownerId: r ? String(r.OwnerId) : '',
         ownerName: r ? people[String(r.OwnerId)] || 'Someone' : 'Someone',
         removed: !r || !!r.Deleted,
@@ -225,6 +245,7 @@ function itemPub_(r) {
     url: String(r.Url || ''),
     remarks: String(r.Remarks || ''),
     category: String(r.Category || ''),
+    multi: isActive_(r.Multi),
   };
 }
 
@@ -257,6 +278,7 @@ function cleanItem_(input) {
     Url: url,
     Remarks: str_(input.remarks, 2000, true),
     Category: str_(input.category, 60),
+    Multi: input.multi === true || /^(true|ja|yes|x|1|waar)$/i.test(String(input.multi || '').trim()),
   };
 }
 
@@ -284,12 +306,19 @@ function table_(key) {
   const sh = SpreadsheetApp.getActive().getSheetByName(def.name);
   if (!sh) throw new UserError('The wishlist is not set up yet (missing "' + def.name + '" sheet).');
   const values = sh.getDataRange().getValues();
-  const headers = (values.shift() || []).map(String);
+  let headers = (values.shift() || []).map(String);
+  // Columns added in later versions (e.g. "Multi") are appended to an existing table.
+  const missing = def.headers.filter((h) => headers.indexOf(h) < 0);
+  if (missing.length && headers[0] === def.headers[0]) {
+    const used = headers.length - [...headers].reverse().findIndex((h) => h !== '');
+    sh.getRange(1, used + 1, 1, missing.length).setValues([missing]).setFontWeight('bold');
+    headers = headers.slice(0, used).concat(missing);
+  }
   const rows = values.map((r, i) => {
     const o = { _row: i + 2 };
     def.headers.forEach((h) => {
       const idx = headers.indexOf(h);
-      o[h] = idx >= 0 ? r[idx] : '';
+      o[h] = idx >= 0 && r[idx] !== undefined ? r[idx] : '';
     });
     return o;
   });
@@ -378,6 +407,7 @@ function importItems() {
   }
   const col = {};
   need.forEach((n) => (col[n] = head.indexOf(n)));
+  const multiCol = head.indexOf('multi'); // optional column
   const people = {};
   listPeople_(true).forEach((p) => (people[p.name.toLowerCase()] = p.id));
 
@@ -407,6 +437,7 @@ function importItems() {
           url: r[col.link],
           remarks: r[col.remarks],
           category: r[col.category],
+          multi: multiCol >= 0 ? r[multiCol] : '',
         });
       } catch (e) {
         errors.push('Row ' + (i + 2) + ': ' + (e.message || e));

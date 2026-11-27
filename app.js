@@ -394,6 +394,7 @@
   function itemRow(it, actions, extraClass) {
     const url = safeUrl(it.url);
     const meta = [];
+    if (it.multi) meta.push(h('span', { class: 'pill pill-group', title: t('group.hint') }, icon('users'), t('group.label')));
     if (typeof it.price === 'number') meta.push(h('span', { class: 'price' }, money(it.price)));
     if (url) {
       meta.push(h('a', { class: 'item-link', href: url, target: '_blank', rel: 'noopener noreferrer' },
@@ -467,6 +468,8 @@
       cats.map((c) => h('option', { value: c }, c)),
       h('option', { value: '__new' }, t('form.newCategory')));
     const catNew = h('input', { class: 'input', id: 'f-cat-new', maxlength: '60', placeholder: t('form.newCategoryPh'), hidden: true, autocomplete: 'off', 'aria-label': t('form.newCategoryPh') });
+    const multi = h('input', { type: 'checkbox', id: 'f-multi' });
+    multi.checked = !!(item && item.multi);
     const nameErr = h('div', { class: 'field-error', role: 'alert' });
     const formErr = h('div', { class: 'field-error', role: 'alert' });
 
@@ -494,7 +497,7 @@
         const p = price.value.trim().replace(/[€\s]/g, '').replace(',', '.');
         if (p && !(Number(p) >= 0)) { formErr.textContent = t('form.priceInvalid'); price.classList.add('is-invalid'); price.focus(); return; }
         const category = catSelect.value === '__new' ? catNew.value.trim() : catSelect.value;
-        const payload = { id: item ? item.id : undefined, name: name.value.trim(), price: p, url: url.value.trim(), remarks: remarks.value.trim(), category };
+        const payload = { id: item ? item.id : undefined, name: name.value.trim(), price: p, url: url.value.trim(), remarks: remarks.value.trim(), category, multi: multi.checked };
         await busy(saveBtn, async () => {
           try {
             const d = await api('saveItem', { item: payload });
@@ -520,6 +523,8 @@
         h('div', { class: 'field' }, h('label', { for: 'f-cat' }, t('form.category')), catSelect, catNew)),
       h('div', { class: 'field' }, h('label', { for: 'f-url' }, t('form.link'), ' ', opt()), url),
       h('div', { class: 'field' }, h('label', { for: 'f-remarks' }, t('form.remarks'), ' ', opt()), remarks),
+      h('label', { class: 'check-field', for: 'f-multi' }, multi,
+        h('div', null, h('strong', null, t('form.multi')), h('span', null, t('group.hint')))),
       formErr),
     h('div', { class: 'modal-foot' },
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, t('common.cancel')),
@@ -575,11 +580,18 @@
       document.title = t('title.person', { name }) + ' · ' + t('app.title');
       const rowFn = (it) => {
         let actions, cls = '';
+        const othersNote = it.multi && it.others ? h('span', { class: 'claim-note' }, t('group.others', { n: it.others })) : null;
         if (it.claim === 'me') {
           cls = 'is-mine';
           actions = [
-            h('span', { class: 'pill pill-green' }, icon('check'), t('claim.byYou')),
+            othersNote,
+            h('span', { class: 'pill pill-green' }, icon('check'), it.multi ? t('group.joined') : t('claim.byYou')),
             h('button', { class: 'btn btn-ghost', onclick: (ev) => setClaim(d, it, false, ev.currentTarget) }, icon('undo'), t('claim.undo')),
+          ];
+        } else if (it.multi) {
+          actions = [
+            othersNote,
+            h('button', { class: 'btn btn-primary', onclick: (ev) => setClaim(d, it, true, ev.currentTarget) }, icon('users'), t('group.join')),
           ];
         } else if (it.claim === 'other') {
           cls = 'is-taken';
@@ -611,7 +623,7 @@
         await api(claim ? 'claim' : 'unclaim', { itemId: it.id });
         it.claim = claim ? 'me' : null;
         cache.delete('gifts');
-        toast(claim ? t('claim.done', { name: it.name }) : t('claim.undone'), 'success');
+        toast(claim ? t(it.multi ? 'group.done' : 'claim.done', { name: it.name }) : t('claim.undone'), 'success');
         refreshSession();
       } catch (e) {
         if (e.code === 'taken') it.claim = 'other';
@@ -657,6 +669,7 @@
               const shown = g.ownerId ? g : Object.assign({}, g, { name: t('gifts.unknownItem') });
               return itemRow(shown, [
                 g.removed ? h('span', { class: 'pill pill-warn' }, t('gifts.removedPill')) : null,
+                !g.removed && g.multi && g.others ? h('span', { class: 'claim-note' }, t('group.others', { n: g.others })) : null,
                 h('button', { class: 'btn btn-ghost', onclick: (ev) => unclaimGift(gifts, g, ev.currentTarget) }, icon('undo'), g.removed ? t('gifts.dismiss') : t('gifts.undo')),
               ], g.removed ? 'is-removed' : '');
             })));

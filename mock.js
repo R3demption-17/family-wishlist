@@ -22,9 +22,10 @@
         { id: 'i3', ownerId: 'p2', name: 'Cozy socks', price: null, url: '', remarks: 'Size 42', category: '' },
         { id: 'i4', ownerId: 'p3', name: 'Board game', price: 45, url: 'https://example.org/game', remarks: '', category: 'Games' },
         { id: 'i5', ownerId: 'p3', name: 'Scented candle', price: 15, url: '', remarks: '', category: '' },
+        { id: 'i7', ownerId: 'p3', name: 'Gift card for a weekend away', price: null, url: 'https://example.com/giftcard', remarks: 'Any amount is welcome.', category: '', multi: true },
         { id: 'i6', ownerId: 'p1', name: 'Mechanical keyboard', price: 120, url: 'https://example.com/kb', remarks: 'Brown switches please', category: 'Tech' },
       ],
-      claims: [{ itemId: 'i4', claimerId: 'p2' }, { itemId: 'i6', claimerId: 'p3' }],
+      claims: [{ itemId: 'i4', claimerId: 'p2' }, { itemId: 'i6', claimerId: 'p3' }, { itemId: 'i7', claimerId: 'p4' }],
       nextId: 100,
     };
   }
@@ -36,7 +37,7 @@
   function save(db) { try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch { /* ignore */ } }
 
   const err = (error, code) => ({ ok: false, error, code: code || '' });
-  const pub = (it) => ({ id: it.id, name: it.name, price: it.price, url: it.url, remarks: it.remarks, category: it.category });
+  const pub = (it) => ({ id: it.id, name: it.name, price: it.price, url: it.url, remarks: it.remarks, category: it.category, multi: !!it.multi });
 
   function handle(req) {
     const db = load();
@@ -65,7 +66,7 @@
         if (price !== null && !(price >= 0)) return err('Price must be a positive number.');
         let url = String(x.url || '').trim();
         if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
-        const fields = { name, price, url, remarks: String(x.remarks || '').trim(), category: String(x.category || '').trim() };
+        const fields = { name, price, url, remarks: String(x.remarks || '').trim(), category: String(x.category || '').trim(), multi: x.multi === true };
         if (x.id) {
           const it = db.items.find((i) => i.id === x.id && i.ownerId === me.id && !i.deleted);
           if (!it) return err('That item no longer exists.');
@@ -93,8 +94,10 @@
           ok: true,
           person: { id: person.id, name: person.name },
           items: live.filter((i) => i.ownerId === person.id).map((i) => {
-            const c = db.claims.find((cl) => cl.itemId === i.id);
-            return Object.assign(pub(i), { claim: c ? (c.claimerId === me.id ? 'me' : 'other') : null });
+            const cs = db.claims.filter((cl) => cl.itemId === i.id);
+            const mine = cs.some((c) => c.claimerId === me.id);
+            const others = cs.filter((c) => c.claimerId !== me.id).length;
+            return Object.assign(pub(i), { claim: mine ? 'me' : others && !i.multi ? 'other' : null, others: i.multi ? others : 0 });
           }),
         };
       }
@@ -102,9 +105,10 @@
         const it = live.find((i) => i.id === req.itemId);
         if (!it) return err('This item was removed from the list.', 'gone');
         if (it.ownerId === me.id) return err("You can't claim your own wish.");
-        const c = db.claims.find((cl) => cl.itemId === it.id);
-        if (c && c.claimerId !== me.id) return err('Someone else just claimed this one.', 'taken');
-        if (!c) db.claims.push({ itemId: it.id, claimerId: me.id });
+        const cs = db.claims.filter((cl) => cl.itemId === it.id);
+        if (cs.some((c) => c.claimerId === me.id)) return { ok: true, claim: 'me' };
+        if (cs.length && !it.multi) return err('Someone else just claimed this one.', 'taken');
+        db.claims.push({ itemId: it.id, claimerId: me.id });
         save(db);
         return { ok: true, claim: 'me' };
       }
@@ -122,6 +126,7 @@
             const owner = it && db.people.find((p) => p.id === it.ownerId);
             return Object.assign(it ? pub(it) : { id: c.itemId, name: '(item no longer exists)', price: null, url: '', remarks: '', category: '' }, {
               ownerId: it ? it.ownerId : '', ownerName: owner ? owner.name : 'Someone', removed: !it || !!it.deleted,
+              others: it && it.multi ? db.claims.filter((x) => x.itemId === it.id && x.claimerId !== me.id).length : 0,
             });
           }),
         };
