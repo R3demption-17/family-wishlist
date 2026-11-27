@@ -382,7 +382,25 @@ function onOpen() {
     .addItem('Refresh codes & links', 'refreshPeople')
     .addSeparator()
     .addItem('Import items from the "Import" tab', 'importItems')
+    .addItem('Mark gift cards & contributions as group gifts', 'markGroupGifts')
     .addToUi();
+}
+
+/** Marks existing gift cards / vouchers / contributions as group gifts (Multi = TRUE). */
+function markGroupGifts() {
+  const ui = SpreadsheetApp.getUi();
+  const re = /cadeaukaart|cadeaubon|giftcard|gift card|bijdrage|^bon voor een (overnachting|lekker diner)/i;
+  const names = withLock_(() => {
+    const t = table_('items');
+    const hits = t.rows.filter((r) => !r.Deleted && !isActive_(r.Multi) && re.test(String(r.Name)));
+    hits.forEach((r) => writeRow_(t, r._row, Object.assign({}, r, { Multi: true })));
+    return hits.map((r) => String(r.Name));
+  });
+  ui.alert(
+    names.length
+      ? names.length + ' items are now group gifts:\n\n• ' + names.join('\n• ') + '\n\nOwners can untick this in the edit window.'
+      : 'Nothing to change: no unmarked gift cards or contributions found.'
+  );
 }
 
 /**
