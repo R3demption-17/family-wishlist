@@ -75,6 +75,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 8px;
   font-size: 13px; color: var(--text-2); white-space: nowrap;
 }
+.topbar-end { display: flex; align-items: center; gap: 14px; }
+
+/* ---------- Language switch ---------- */
+.lang-switch {
+  display: inline-flex; padding: 3px; gap: 2px;
+  border-radius: 10px; background: var(--surface); border: 1px solid var(--border);
+}
+.lang-btn {
+  height: 26px; min-width: 34px; padding: 0 8px; border: none; border-radius: 7px;
+  background: transparent; color: var(--muted);
+  font-size: 12px; font-weight: 700; letter-spacing: 0.04em; cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.lang-btn:hover { color: var(--text); }
+.lang-btn[aria-pressed='true'] { background: var(--surface-3); color: var(--text); }
+.login-lang { display: flex; justify-content: flex-end; margin: -14px -10px 4px 0; }
+.person-head { display: flex; align-items: center; gap: 14px; }
 
 /* ---------- Layout ---------- */
 .view { max-width: 980px; margin: 0 auto; padding: 28px 20px 80px; outline: none; }
@@ -319,7 +336,7 @@ dialog.modal[open] { animation: pop 0.16s ease-out; }
   .tab { flex-direction: column; gap: 3px; padding: 6px 4px; font-size: 11px; flex: 1; justify-content: center; text-align: center; }
   .tab svg { width: 22px; height: 22px; }
   .tab[aria-current='page'] { background: transparent; }
-  .me-chip { margin-left: auto; }
+  .topbar-end { margin-left: auto; gap: 10px; }
   .view { padding: 20px 16px calc(110px + env(safe-area-inset-bottom)); }
   .page-head h1 { font-size: 24px; }
   .item { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; }

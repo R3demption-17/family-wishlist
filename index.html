@@ -16,9 +16,12 @@
 <body>
   <header class="topbar" id="topbar" hidden>
     <div class="topbar-inner">
-      <a class="brand" href="#/"><span class="brand-icon" aria-hidden="true">🎁</span><span>Wishlist</span></a>
+      <a class="brand" href="#/"><span class="brand-icon" aria-hidden="true">🎁</span><span id="brand-text">Wishlist</span></a>
       <nav class="tabs" id="tabs" aria-label="Main"></nav>
-      <span class="me-chip" id="me-chip"></span>
+      <div class="topbar-end">
+        <div id="lang-slot"></div>
+        <span class="me-chip" id="me-chip"></span>
+      </div>
     </div>
   </header>
 
@@ -27,6 +30,7 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <script src="config.js"></script>
+  <script src="i18n.js"></script>
   <script src="mock.js"></script>
   <script src="app.js"></script>
 </body>

@@ -2,9 +2,10 @@
   'use strict';
 
   const cfg = window.WL_CONFIG || {};
+  const I18N = window.WL_I18N;
+  const t = I18N.t;
   const MOCK = new URLSearchParams(location.search).has('mock');
   const KEY_STORE = MOCK ? 'wl.mock.key' : 'wl.key';
-  const NO_CAT = 'No category';
 
   /* ---------------- storage ---------------- */
   const store = {
@@ -47,7 +48,7 @@
       data = await window.WL_MOCK.call(body);
     } else {
       if (!cfg.apiUrl || !/^https:\/\/script\.google\.com\//.test(cfg.apiUrl)) {
-        throw new ApiError('This site is not connected to its backend yet (config.js).', 'config');
+        throw new ApiError(t('err.config'), 'config');
       }
       let res;
       try {
@@ -58,11 +59,13 @@
           redirect: 'follow',
         });
       } catch {
-        throw new ApiError('Could not reach the server. Check your connection and try again.');
+        throw new ApiError(t('err.network'));
       }
-      try { data = await res.json(); } catch { throw new ApiError('Unexpected answer from the server.'); }
+      try { data = await res.json(); } catch { throw new ApiError(t('err.response')); }
     }
-    if (!data || !data.ok) throw new ApiError((data && data.error) || 'Something went wrong.', data && data.code);
+    if (!data || !data.ok) {
+      throw new ApiError(data && data.error ? I18N.server(data.error) : t('err.generic'), data && data.code);
+    }
     return data;
   }
 
@@ -105,10 +108,12 @@
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   };
-  function icon(name) {
+  function icon(name, cls) {
     const span = document.createElement('span');
     span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-    return span.firstChild;
+    const svg = span.firstChild;
+    if (cls) svg.classList.add(cls);
+    return svg;
   }
 
   const money = (() => {
@@ -135,9 +140,9 @@
   }
 
   function toast(msg, kind) {
-    const t = h('div', { class: 'toast ' + (kind || ''), role: kind === 'error' ? 'alert' : 'status' }, msg);
-    document.getElementById('toasts').append(t);
-    setTimeout(() => t.remove(), kind === 'error' ? 5000 : 2800);
+    const el = h('div', { class: 'toast ' + (kind || ''), role: kind === 'error' ? 'alert' : 'status' }, msg);
+    document.getElementById('toasts').append(el);
+    setTimeout(() => el.remove(), kind === 'error' ? 5000 : 2800);
   }
 
   async function busy(btn, fn) {
@@ -148,8 +153,33 @@
 
   function handleError(e) {
     if (e && e.code === 'auth') { logout(e.message); return true; }
-    toast(e && e.message ? e.message : 'Something went wrong.', 'error');
+    toast(e && e.message ? e.message : t('err.generic'), 'error');
     return false;
+  }
+
+  /* ---------------- Language switch ---------------- */
+  function langSwitch() {
+    return h('div', { class: 'lang-switch', role: 'group', 'aria-label': t('lang.label') },
+      I18N.langs.map((l) =>
+        h('button', {
+          type: 'button',
+          class: 'lang-btn',
+          lang: l.code,
+          title: l.name,
+          'aria-pressed': I18N.lang === l.code ? 'true' : 'false',
+          onclick: () => {
+            if (I18N.lang === l.code) return;
+            I18N.setLang(l.code);
+            rerender();
+          },
+        }, l.label)));
+  }
+
+  /* Re-render the current screen in place (no refetch, no scroll jump). */
+  function rerender() {
+    const y = window.scrollY;
+    route({ keepScroll: true });
+    window.scrollTo(0, y);
   }
 
   /* ---------------- Grouping ---------------- */
@@ -163,10 +193,10 @@
     return map;
   }
   function categoryGroups(items) {
-    const groups = groupBy(items, (it) => (it.category || '').trim() || NO_CAT);
+    const groups = groupBy(items, (it) => (it.category || '').trim());
     return [...groups.entries()].sort(([a], [b]) => {
-      if (a === NO_CAT) return 1;
-      if (b === NO_CAT) return -1;
+      if (!a) return 1;
+      if (!b) return -1;
       return a.localeCompare(b, undefined, { sensitivity: 'base' });
     });
   }
@@ -176,10 +206,10 @@
 
   /* ---------------- Shell / nav ---------------- */
   const NAV = [
-    { route: 'home', href: '#/', label: 'Home', icon: 'home' },
-    { route: 'mine', href: '#/mine', label: 'My wishlist', icon: 'list' },
-    { route: 'browse', href: '#/browse', label: 'Browse', icon: 'users' },
-    { route: 'gifts', href: '#/gifts', label: 'My gifts', icon: 'gift' },
+    { route: 'home', href: '#/', label: 'nav.home', icon: 'home' },
+    { route: 'mine', href: '#/mine', label: 'nav.mine', icon: 'list' },
+    { route: 'browse', href: '#/browse', label: 'nav.browse', icon: 'users' },
+    { route: 'gifts', href: '#/gifts', label: 'nav.gifts', icon: 'gift' },
   ];
 
   function renderShell(active) {
@@ -187,12 +217,15 @@
     top.hidden = !session;
     if (!session) return;
     const tabs = document.getElementById('tabs');
+    tabs.setAttribute('aria-label', t('nav.main'));
+    document.getElementById('brand-text').textContent = t('nav.brand');
     tabs.replaceChildren(
       ...NAV.map((n) =>
-        h('a', { class: 'tab', href: n.href, 'aria-current': n.route === active ? 'page' : null }, icon(n.icon), h('span', null, n.label))
+        h('a', { class: 'tab', href: n.href, 'aria-current': n.route === active ? 'page' : null }, icon(n.icon), h('span', null, t(n.label)))
       )
     );
-    document.getElementById('me-chip').replaceChildren(avatar(session.me.name, true), h('span', null, session.me.name));
+    document.getElementById('lang-slot').replaceChildren(langSwitch());
+    document.getElementById('me-chip').replaceChildren(avatar(session.me.name, true), h('span', { class: 'me-name' }, session.me.name));
   }
 
   function view() { return document.getElementById('view'); }
@@ -200,15 +233,16 @@
     view().replaceChildren(...nodes.flat());
   }
   function skeleton(rows = 4) {
-    return h('div', { class: 'skeleton', 'aria-busy': 'true', 'aria-label': 'Loading' },
+    return h('div', { class: 'skeleton', 'aria-busy': 'true', 'aria-label': t('common.loading') },
       h('div', { class: 'sk-title' }), Array.from({ length: rows }, () => h('div')));
   }
 
   /* Render cached data instantly, then refresh from the server. */
-  async function load(ck, fetcher, renderFn, rows) {
+  async function load(ck, fetcher, renderFn, opts = {}) {
     const token = routeToken;
     if (cache.has(ck)) renderFn(cache.get(ck));
-    else show(skeleton(rows));
+    else show(skeleton());
+    if (opts.cacheOnly && cache.has(ck)) return;
     try {
       const d = await fetcher();
       cache.set(ck, d);
@@ -223,9 +257,9 @@
   function errorBox(e, retry) {
     return h('div', { class: 'empty' },
       h('div', { class: 'big' }, '😕'),
-      h('h2', null, 'Could not load this page'),
-      h('p', null, e.message || 'Something went wrong.'),
-      retry ? h('button', { class: 'btn', onclick: retry }, 'Try again') : null);
+      h('h2', null, t('err.loadTitle')),
+      h('p', null, e.message || t('err.generic')),
+      retry ? h('button', { class: 'btn', onclick: retry }, t('err.retry')) : null);
   }
 
   /* ---------------- Router ---------------- */
@@ -240,30 +274,31 @@
     return { name: 'home' };
   }
 
-  async function route() {
+  async function route(opts = {}) {
     routeToken++;
     document.querySelectorAll('dialog[open]').forEach((d) => d.close());
     if (!key) return renderLogin();
     if (!session) {
+      renderShell(null);
       show(skeleton(3));
       try { session = await api('session'); }
       catch (e) {
         if (e.code === 'auth') return logout(e.message);
-        renderShell(null);
         return show(errorBox(e, () => route()));
       }
     }
     const r = parseRoute();
     const nav = r.name === 'person' ? 'browse' : r.name;
     renderShell(nav);
-    const titles = { home: 'Wishlist', mine: 'My wishlist', browse: 'Browse wishlists', gifts: 'My gifts', person: 'Wishlist' };
-    document.title = (titles[r.name] || 'Wishlist') + ' · Family Wishlist';
-    window.scrollTo(0, 0);
+    const titles = { home: 'title.home', mine: 'title.mine', browse: 'title.browse', gifts: 'title.gifts' };
+    document.title = (titles[r.name] ? t(titles[r.name]) : t('title.home')) + ' · ' + t('app.title');
+    if (!opts.keepScroll) window.scrollTo(0, 0);
+    const lo = { cacheOnly: !!opts.keepScroll };
     if (r.name === 'home') return renderHome();
-    if (r.name === 'mine') return renderMine();
+    if (r.name === 'mine') return renderMine(lo);
     if (r.name === 'browse') return renderBrowse();
-    if (r.name === 'gifts') return renderGifts();
-    if (r.name === 'person') return renderPerson(r.id);
+    if (r.name === 'gifts') return renderGifts(lo);
+    if (r.name === 'person') return renderPerson(r.id, lo);
   }
 
   async function refreshSession() {
@@ -279,31 +314,35 @@
   }
 
   /* ---------------- Login ---------------- */
+  let loginMessage = '';
   function renderLogin(message) {
+    if (message !== undefined) loginMessage = message || '';
     renderShell(null);
-    document.title = 'Family Wishlist';
-    const input = h('input', { class: 'input', id: 'login-link', placeholder: 'Paste your personal link here', autocomplete: 'off', spellcheck: 'false' });
-    const err = h('div', { class: 'field-error', role: 'alert' }, message || '');
+    document.title = t('app.title');
+    const input = h('input', { class: 'input', id: 'login-link', placeholder: t('login.placeholder'), autocomplete: 'off', spellcheck: 'false', 'aria-label': t('login.placeholder') });
+    const err = h('div', { class: 'field-error', role: 'alert' }, loginMessage);
     const form = h('form', {
       onsubmit: async (ev) => {
         ev.preventDefault();
         const k = extractKey(input.value);
-        if (!k) { err.textContent = "That doesn't look like a wishlist link."; return; }
+        if (!k) { err.textContent = t('login.invalid'); return; }
         key = k;
+        loginMessage = '';
         store.set(KEY_STORE, k);
         session = null;
         history.replaceState(null, '', location.pathname + location.search + '#/');
         route();
       },
     },
-    h('label', { class: 'field', for: 'login-link' }, input),
+    input,
     err,
-    h('button', { class: 'btn btn-primary', type: 'submit' }, 'Open my wishlist'));
+    h('button', { class: 'btn btn-primary', type: 'submit' }, t('login.button')));
     show(h('div', { class: 'login' },
       h('div', { class: 'login-card' },
+        h('div', { class: 'login-lang' }, langSwitch()),
         h('div', { class: 'big', 'aria-hidden': 'true' }, '🎁'),
-        h('h1', null, 'Family Wishlist'),
-        h('p', null, 'Open the personal link you received, or paste it below. No link? Ask whoever organises the list.'),
+        h('h1', null, t('login.title')),
+        h('p', null, t('login.text')),
         form)));
   }
 
@@ -315,23 +354,22 @@
         h('span', { class: 'card-icon' }, icon(ic)),
         h('div', { class: 'card-text' }, h('h2', null, title), h('p', null, desc)),
         stat ? h('div', { class: 'card-stat' }, stat) : null);
-    const n = (count, one, many) => `${count} ${count === 1 ? one : many}`;
     show(
       h('section', { class: 'hero' },
-        h('p', { class: 'eyebrow' }, 'Holiday wishlist'),
-        h('h1', null, `Hi ${session.me.name} 👋`),
-        h('p', null, 'What would you like to do?')),
+        h('p', { class: 'eyebrow' }, t('home.eyebrow')),
+        h('h1', null, t('home.hi', { name: session.me.name })),
+        h('p', null, t('home.question'))),
       h('div', { class: 'cards' },
-        card('#/mine', 'list', 'Manage my wishlist', 'Add, edit or remove the things you’d like.', n(s.myItems || 0, 'item on your list', 'items on your list')),
-        card('#/browse', 'users', 'Browse wishlists', 'See what the others wish for and claim a gift.', n(session.people.length, 'person', 'people')),
-        card('#/gifts', 'gift', 'My gifts', 'Everything you’ve claimed, and who it’s for.', n(s.myGifts || 0, 'gift claimed', 'gifts claimed'))),
+        card('#/mine', 'list', t('home.mine.title'), t('home.mine.desc'), t('home.mine.stat', { n: s.myItems || 0 })),
+        card('#/browse', 'users', t('home.browse.title'), t('home.browse.desc'), t('home.browse.stat', { n: session.people.length })),
+        card('#/gifts', 'gift', t('home.gifts.title'), t('home.gifts.desc'), t('home.gifts.stat', { n: s.myGifts || 0 }))),
       h('div', { class: 'home-foot' },
-        `Not ${session.me.name}? `,
+        t('home.notMe', { name: session.me.name }), ' ',
         h('button', { class: 'btn-link', onclick: () => confirmDialog({
-          title: 'Forget this device?',
-          body: 'You’ll need your personal link again to get back in.',
-          confirm: 'Forget device',
-        }).then((ok) => ok && logout()) }, 'Forget this device'))
+          title: t('home.forgetTitle'),
+          body: t('home.forgetBody'),
+          confirm: t('home.forget'),
+        }).then((ok) => ok && logout('')) }, t('home.forget')))
     );
   }
 
@@ -355,42 +393,42 @@
   function groupedList(items, rowFn) {
     return categoryGroups(items).map(([cat, list]) =>
       h('section', { class: 'group' },
-        h('h2', { class: 'group-head' }, cat, h('span', { class: 'count' }, String(list.length))),
+        h('h2', { class: 'group-head' }, cat || t('common.noCategory'), h('span', { class: 'count' }, String(list.length))),
         h('div', { class: 'list' }, list.map(rowFn))));
   }
 
   /* ---------------- My wishlist ---------------- */
-  function renderMine() {
+  function renderMine(lo) {
     load('mine', () => api('myItems').then((d) => d.items), (items) => {
-      const addBtn = h('button', { class: 'btn btn-primary btn-add', onclick: () => openItemDialog(null, items) }, icon('plus'), 'Add new item');
+      const addBtn = h('button', { class: 'btn btn-primary btn-add', onclick: () => openItemDialog(null, items) }, icon('plus'), t('mine.add'));
       const body = items.length
         ? groupedList(items, (it) => itemRow(it, [
-            h('button', { class: 'btn btn-ghost', onclick: () => openItemDialog(it, items), 'aria-label': `Edit ${it.name}` }, icon('edit'), 'Edit'),
-            h('button', { class: 'btn btn-ghost btn-danger', onclick: (ev) => removeItem(it, ev.currentTarget), 'aria-label': `Remove ${it.name}` }, icon('trash'), 'Remove'),
+            h('button', { class: 'btn btn-ghost', onclick: () => openItemDialog(it, items), 'aria-label': t('mine.editAria', { name: it.name }) }, icon('edit'), t('mine.edit')),
+            h('button', { class: 'btn btn-ghost btn-danger', onclick: (ev) => removeItem(it, ev.currentTarget), 'aria-label': t('mine.removeAria', { name: it.name }) }, icon('trash'), t('mine.remove')),
           ]))
         : h('div', { class: 'empty' },
             h('div', { class: 'big' }, '📝'),
-            h('h2', null, 'Your list is still empty'),
-            h('p', null, 'Add the first thing you’d love to get. Only the name is required.'));
+            h('h2', null, t('mine.emptyTitle')),
+            h('p', null, t('mine.emptyText')));
       show(
         h('div', { class: 'page-head' },
           h('div', null,
-            h('h1', null, 'My wishlist'),
-            h('p', null, 'Everyone else can see these items. You’ll never see what has been claimed.'))),
+            h('h1', null, t('mine.title')),
+            h('p', null, t('mine.sub')))),
         addBtn,
         body);
-    });
+    }, lo);
   }
 
   async function removeItem(it, btn) {
-    const ok = await confirmDialog({ title: 'Remove item?', body: `“${it.name}” will be removed from your wishlist.`, confirm: 'Remove', danger: true });
+    const ok = await confirmDialog({ title: t('mine.removeTitle'), body: t('mine.removeBody', { name: it.name }), confirm: t('mine.remove') });
     if (!ok) return;
     await busy(btn, async () => {
       try {
         const d = await api('deleteItem', { id: it.id });
         cache.set('mine', d.items);
-        if (parseRoute().name === 'mine') renderMine();
-        toast('Item removed', 'success');
+        if (parseRoute().name === 'mine') renderMine({ cacheOnly: true });
+        toast(t('mine.removed'), 'success');
         refreshSession();
       } catch (e) { handleError(e); }
     });
@@ -401,16 +439,17 @@
     const cats = [...new Set(allItems.map((i) => (i.category || '').trim()).filter(Boolean))]
       .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
     const current = item ? (item.category || '').trim() : '';
+    const opt = () => h('span', { class: 'opt' }, t('common.optional'));
 
-    const name = h('input', { class: 'input', id: 'f-name', maxlength: '200', required: true, autocomplete: 'off', placeholder: 'e.g. Wireless headphones' });
+    const name = h('input', { class: 'input', id: 'f-name', maxlength: '200', required: true, autocomplete: 'off', placeholder: t('form.namePh') });
     const price = h('input', { class: 'input', id: 'f-price', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
     const url = h('input', { class: 'input', id: 'f-url', type: 'url', maxlength: '2000', autocomplete: 'off', placeholder: 'https://…' });
-    const remarks = h('textarea', { class: 'textarea', id: 'f-remarks', maxlength: '2000', placeholder: 'Size, colour, any alternative is fine, …' });
+    const remarks = h('textarea', { class: 'textarea', id: 'f-remarks', maxlength: '2000', placeholder: t('form.remarksPh') });
     const catSelect = h('select', { class: 'select', id: 'f-cat' },
-      h('option', { value: '' }, NO_CAT),
+      h('option', { value: '' }, t('common.noCategory')),
       cats.map((c) => h('option', { value: c }, c)),
-      h('option', { value: '__new' }, '+ New category…'));
-    const catNew = h('input', { class: 'input', id: 'f-cat-new', maxlength: '60', placeholder: 'New category name', hidden: true, autocomplete: 'off' });
+      h('option', { value: '__new' }, t('form.newCategory')));
+    const catNew = h('input', { class: 'input', id: 'f-cat-new', maxlength: '60', placeholder: t('form.newCategoryPh'), hidden: true, autocomplete: 'off', 'aria-label': t('form.newCategoryPh') });
     const nameErr = h('div', { class: 'field-error', role: 'alert' });
     const formErr = h('div', { class: 'field-error', role: 'alert' });
 
@@ -426,7 +465,7 @@
       if (!catNew.hidden) catNew.focus();
     });
 
-    const saveBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, editing ? 'Save changes' : 'Add to my list');
+    const saveBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, editing ? t('form.save') : t('form.add'));
     const dlg = h('dialog', { class: 'modal', 'aria-labelledby': 'dlg-title' });
     const form = h('form', {
       novalidate: true,
@@ -434,9 +473,9 @@
         ev.preventDefault();
         nameErr.textContent = ''; formErr.textContent = '';
         name.classList.remove('is-invalid'); price.classList.remove('is-invalid');
-        if (!name.value.trim()) { nameErr.textContent = 'Please give your wish a name.'; name.classList.add('is-invalid'); name.focus(); return; }
+        if (!name.value.trim()) { nameErr.textContent = t('form.nameRequired'); name.classList.add('is-invalid'); name.focus(); return; }
         const p = price.value.trim().replace(/[€\s]/g, '').replace(',', '.');
-        if (p && !(Number(p) >= 0)) { formErr.textContent = 'The price should be a number, like 24,95.'; price.classList.add('is-invalid'); price.focus(); return; }
+        if (p && !(Number(p) >= 0)) { formErr.textContent = t('form.priceInvalid'); price.classList.add('is-invalid'); price.focus(); return; }
         const category = catSelect.value === '__new' ? catNew.value.trim() : catSelect.value;
         const payload = { id: item ? item.id : undefined, name: name.value.trim(), price: p, url: url.value.trim(), remarks: remarks.value.trim(), category };
         await busy(saveBtn, async () => {
@@ -444,8 +483,8 @@
             const d = await api('saveItem', { item: payload });
             cache.set('mine', d.items);
             dlg.close();
-            if (parseRoute().name === 'mine') renderMine();
-            toast(editing ? 'Changes saved' : 'Added to your list', 'success');
+            if (parseRoute().name === 'mine') renderMine({ cacheOnly: true });
+            toast(editing ? t('form.saved') : t('form.added'), 'success');
             refreshSession();
           } catch (e) {
             if (e.code === 'auth') { dlg.close(); handleError(e); } else formErr.textContent = e.message;
@@ -454,19 +493,19 @@
       },
     },
     h('div', { class: 'modal-head' },
-      h('h2', { id: 'dlg-title' }, editing ? 'Edit item' : 'Add new item'),
-      h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('x'))),
+      h('h2', { id: 'dlg-title' }, editing ? t('form.editTitle') : t('form.addTitle')),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('common.close'), onclick: () => dlg.close() }, icon('x'))),
     h('div', { class: 'modal-body' },
-      h('div', { class: 'field' }, h('label', { for: 'f-name' }, 'Name'), name, nameErr),
+      h('div', { class: 'field' }, h('label', { for: 'f-name' }, t('form.name')), name, nameErr),
       h('div', { class: 'field-row' },
-        h('div', { class: 'field' }, h('label', { for: 'f-price' }, 'Estimated price ', h('span', { class: 'opt' }, '(optional)')),
+        h('div', { class: 'field' }, h('label', { for: 'f-price' }, t('form.price'), ' ', opt()),
           h('div', { class: 'input-prefix' }, h('span', null, '€'), price)),
-        h('div', { class: 'field' }, h('label', { for: 'f-cat' }, 'Category'), catSelect, catNew)),
-      h('div', { class: 'field' }, h('label', { for: 'f-url' }, 'Link ', h('span', { class: 'opt' }, '(optional)')), url),
-      h('div', { class: 'field' }, h('label', { for: 'f-remarks' }, 'Remarks ', h('span', { class: 'opt' }, '(optional)')), remarks),
+        h('div', { class: 'field' }, h('label', { for: 'f-cat' }, t('form.category')), catSelect, catNew)),
+      h('div', { class: 'field' }, h('label', { for: 'f-url' }, t('form.link'), ' ', opt()), url),
+      h('div', { class: 'field' }, h('label', { for: 'f-remarks' }, t('form.remarks'), ' ', opt()), remarks),
       formErr),
     h('div', { class: 'modal-foot' },
-      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, t('common.cancel')),
       saveBtn));
 
     dlg.append(form);
@@ -476,15 +515,15 @@
     name.focus();
   }
 
-  function confirmDialog({ title, body, confirm, danger }) {
+  function confirmDialog({ title, body, confirm }) {
     return new Promise((resolve) => {
       let result = false;
       const dlg = h('dialog', { class: 'modal', 'aria-labelledby': 'cf-title' },
         h('div', { class: 'modal-head' }, h('h2', { id: 'cf-title' }, title)),
         h('div', { class: 'modal-body' }, h('p', null, body)),
         h('div', { class: 'modal-foot' },
-          h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
-          h('button', { class: 'btn ' + (danger ? 'btn-primary' : 'btn-primary'), type: 'button', onclick: () => { result = true; dlg.close(); } }, confirm || 'OK')));
+          h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, t('common.cancel')),
+          h('button', { class: 'btn btn-primary', type: 'button', onclick: () => { result = true; dlg.close(); } }, confirm)));
       dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
       document.body.append(dlg);
       dlg.showModal();
@@ -496,59 +535,57 @@
     const people = session.people;
     show(
       h('div', { class: 'page-head' },
-        h('div', null, h('h1', null, 'Browse wishlists'), h('p', null, 'Pick someone to see their wishes. Claimed gifts stay secret from them.'))),
+        h('div', null, h('h1', null, t('browse.title')), h('p', null, t('browse.sub')))),
       people.length
         ? h('div', { class: 'people' }, people.map((p) =>
             h('a', { class: 'person', href: '#/browse/' + encodeURIComponent(p.id) },
               avatar(p.name),
               h('div', null,
                 h('div', { class: 'person-name' }, p.name),
-                h('div', { class: 'person-sub' }, p.count === 1 ? '1 wish' : `${p.count} wishes`)),
-              icon('chev'))))
-        : h('div', { class: 'empty' }, h('div', { class: 'big' }, '👀'), h('h2', null, 'Nobody else here yet'))
+                h('div', { class: 'person-sub' }, t('browse.count', { n: p.count }))),
+              icon('chev', 'chev'))))
+        : h('div', { class: 'empty' }, h('div', { class: 'big' }, '👀'), h('h2', null, t('browse.nobody')))
     );
-    const chev = view().querySelectorAll('.person > svg');
-    chev.forEach((s) => s.classList.add('chev'));
     refreshSession().then(() => {
       if (parseRoute().name === 'browse' && session && JSON.stringify(session.people) !== JSON.stringify(people)) renderBrowse();
     });
   }
 
-  function renderPerson(id) {
+  function renderPerson(id, lo) {
     const ck = 'person:' + id;
     load(ck, () => api('browse', { personId: id }), (d) => {
       const name = d.person.name;
-      document.title = `${name}’s wishlist · Family Wishlist`;
+      document.title = t('title.person', { name }) + ' · ' + t('app.title');
       const rowFn = (it) => {
         let actions, cls = '';
         if (it.claim === 'me') {
           cls = 'is-mine';
           actions = [
-            h('span', { class: 'pill pill-green' }, icon('check'), 'Claimed by you'),
-            h('button', { class: 'btn btn-ghost', onclick: (ev) => setClaim(d, it, false, ev.currentTarget) }, icon('undo'), 'Undo'),
+            h('span', { class: 'pill pill-green' }, icon('check'), t('claim.byYou')),
+            h('button', { class: 'btn btn-ghost', onclick: (ev) => setClaim(d, it, false, ev.currentTarget) }, icon('undo'), t('claim.undo')),
           ];
         } else if (it.claim === 'other') {
           cls = 'is-taken';
-          actions = [h('span', { class: 'pill' }, icon('lock'), 'Already claimed')];
+          actions = [h('span', { class: 'pill' }, icon('lock'), t('claim.taken'))];
         } else {
-          actions = [h('button', { class: 'btn btn-primary', onclick: (ev) => setClaim(d, it, true, ev.currentTarget) }, icon('gift'), 'Claim')];
+          actions = [h('button', { class: 'btn btn-primary', onclick: (ev) => setClaim(d, it, true, ev.currentTarget) }, icon('gift'), t('claim.claim'))];
         }
         return itemRow(it, actions, cls);
       };
       const open = d.items.filter((i) => !i.claim).length;
       show(
-        h('a', { class: 'back-link', href: '#/browse' }, icon('back'), 'All wishlists'),
+        h('a', { class: 'back-link', href: '#/browse' }, icon('back'), t('person.back')),
         h('div', { class: 'page-head' },
-          h('div', { style: 'display:flex;align-items:center;gap:14px' },
+          h('div', { class: 'person-head' },
             avatar(name),
             h('div', null,
-              h('h1', null, `${name}’s wishlist`),
-              h('p', null, d.items.length ? `${d.items.length} ${d.items.length === 1 ? 'wish' : 'wishes'} · ${open} still available` : 'No wishes yet')))),
+              h('h1', null, t('person.title', { name })),
+              h('p', null, d.items.length ? t('person.summary', { n: d.items.length, open }) : t('person.none'))))),
         d.items.length
           ? groupedList(d.items, rowFn)
-          : h('div', { class: 'empty' }, h('div', { class: 'big' }, '🤷'), h('h2', null, `${name} hasn’t added anything yet`), h('p', null, 'Check back later!'))
+          : h('div', { class: 'empty' }, h('div', { class: 'big' }, '🤷'), h('h2', null, t('person.emptyTitle', { name })), h('p', null, t('person.emptyText')))
       );
-    });
+    }, lo);
   }
 
   async function setClaim(data, it, claim, btn) {
@@ -557,7 +594,7 @@
         await api(claim ? 'claim' : 'unclaim', { itemId: it.id });
         it.claim = claim ? 'me' : null;
         cache.delete('gifts');
-        toast(claim ? `Claimed “${it.name}” 🎉` : 'Claim undone', 'success');
+        toast(claim ? t('claim.done', { name: it.name }) : t('claim.undone'), 'success');
         refreshSession();
       } catch (e) {
         if (e.code === 'taken') it.claim = 'other';
@@ -565,21 +602,21 @@
         handleError(e);
       }
       const r = parseRoute();
-      if (r.name === 'person' && cache.get('person:' + r.id) === data) renderPerson(r.id);
+      if (r.name === 'person' && cache.get('person:' + r.id) === data) renderPerson(r.id, { cacheOnly: true });
     });
   }
 
   /* ---------------- My gifts ---------------- */
-  function renderGifts() {
+  function renderGifts(lo) {
     load('gifts', () => api('gifts').then((d) => d.gifts), (gifts) => {
       const head = h('div', { class: 'page-head' },
-        h('div', null, h('h1', null, 'My gifts'), h('p', null, 'Everything you’ve claimed. Only you can see this list.')));
+        h('div', null, h('h1', null, t('gifts.title')), h('p', null, t('gifts.sub'))));
       if (!gifts.length) {
         return show(head, h('div', { class: 'empty' },
           h('div', { class: 'big' }, '🎁'),
-          h('h2', null, 'No gifts claimed yet'),
-          h('p', null, 'Browse the wishlists and claim something to give.'),
-          h('a', { class: 'btn btn-primary', href: '#/browse' }, 'Browse wishlists')));
+          h('h2', null, t('gifts.emptyTitle')),
+          h('p', null, t('gifts.emptyText')),
+          h('a', { class: 'btn btn-primary', href: '#/browse' }, t('gifts.browse'))));
       }
       const total = sumPrices(gifts.filter((g) => !g.removed));
       const groups = [...groupBy(gifts, (g) => g.ownerId + '\u0000' + g.ownerName).entries()]
@@ -587,24 +624,28 @@
       show(
         head,
         h('div', { class: 'summary' },
-          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, 'Gifts'), h('div', { class: 'stat-value' }, String(gifts.length))),
-          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, 'People'), h('div', { class: 'stat-value' }, String(groups.length))),
-          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, 'Estimated total'), h('div', { class: 'stat-value price' }, money(total)))),
+          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, t('gifts.count')), h('div', { class: 'stat-value' }, String(gifts.length))),
+          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, t('gifts.people')), h('div', { class: 'stat-value' }, String(groups.length))),
+          h('div', { class: 'stat' }, h('div', { class: 'stat-label' }, t('gifts.total')), h('div', { class: 'stat-value price' }, money(total)))),
         groups.map(([k, list]) => {
-          const [ownerId, ownerName] = k.split('\u0000');
+          const [ownerId, rawName] = k.split('\u0000');
+          const ownerName = ownerId ? rawName : t('common.someone');
           const sub = sumPrices(list.filter((g) => !g.removed));
           return h('section', { class: 'group' },
             h('h2', { class: 'group-head' },
-              ownerId ? h('a', { href: '#/browse/' + encodeURIComponent(ownerId) }, `For ${ownerName}`) : `For ${ownerName}`,
+              ownerId ? h('a', { href: '#/browse/' + encodeURIComponent(ownerId) }, t('gifts.for', { name: ownerName })) : t('gifts.for', { name: ownerName }),
               h('span', { class: 'count' }, String(list.length)),
               sub ? h('span', { class: 'subtotal' }, money(sub)) : null),
-            h('div', { class: 'list' }, list.map((g) => itemRow(g, [
-              g.removed ? h('span', { class: 'pill pill-warn' }, 'Removed from their list') : null,
-              h('button', { class: 'btn btn-ghost', onclick: (ev) => unclaimGift(gifts, g, ev.currentTarget) }, icon('undo'), g.removed ? 'Dismiss' : 'Undo claim'),
-            ], g.removed ? 'is-removed' : ''))));
+            h('div', { class: 'list' }, list.map((g) => {
+              const shown = g.ownerId ? g : Object.assign({}, g, { name: t('gifts.unknownItem') });
+              return itemRow(shown, [
+                g.removed ? h('span', { class: 'pill pill-warn' }, t('gifts.removedPill')) : null,
+                h('button', { class: 'btn btn-ghost', onclick: (ev) => unclaimGift(gifts, g, ev.currentTarget) }, icon('undo'), g.removed ? t('gifts.dismiss') : t('gifts.undo')),
+              ], g.removed ? 'is-removed' : '');
+            })));
         })
       );
-    });
+    }, lo);
   }
 
   async function unclaimGift(gifts, g, btn) {
@@ -614,9 +655,9 @@
         const idx = gifts.indexOf(g);
         if (idx >= 0) gifts.splice(idx, 1);
         cache.delete('person:' + g.ownerId);
-        toast(g.removed ? 'Removed' : 'Claim undone', 'success');
+        toast(g.removed ? t('gifts.dismissed') : t('claim.undone'), 'success');
         refreshSession();
-        if (parseRoute().name === 'gifts') renderGifts();
+        if (parseRoute().name === 'gifts') renderGifts({ cacheOnly: true });
       } catch (e) { handleError(e); }
     });
   }
