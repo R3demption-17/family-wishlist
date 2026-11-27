@@ -351,7 +351,88 @@ function onOpen() {
     .addSeparator()
     .addItem('Give someone a new link…', 'resetCode')
     .addItem('Refresh codes & links', 'refreshPeople')
+    .addSeparator()
+    .addItem('Import items from the "Import" tab', 'importItems')
     .addToUi();
+}
+
+/**
+ * Adds items from a tab named "Import" with the columns
+ * Person | Name | Price | Link | Remarks | Category.
+ * Safe to run twice: an item with the same person, name and link is skipped.
+ */
+function importItems() {
+  const ui = SpreadsheetApp.getUi();
+  const sh = SpreadsheetApp.getActive().getSheetByName('Import');
+  if (!sh) {
+    ui.alert('No "Import" tab found. Use File > Import > Upload with Import.csv and choose "Insert new sheet(s)".');
+    return;
+  }
+  const values = sh.getDataRange().getDisplayValues();
+  const head = (values.shift() || []).map((h) => String(h).trim().toLowerCase());
+  const need = ['person', 'name', 'price', 'link', 'remarks', 'category'];
+  const missing = need.filter((n) => head.indexOf(n) < 0);
+  if (missing.length) {
+    ui.alert('The Import tab is missing these columns: ' + missing.join(', '));
+    return;
+  }
+  const col = {};
+  need.forEach((n) => (col[n] = head.indexOf(n)));
+  const people = {};
+  listPeople_(true).forEach((p) => (people[p.name.toLowerCase()] = p.id));
+
+  const result = withLock_(() => {
+    const items = table_('items');
+    const key = (owner, name, url) => [owner, String(name).trim().toLowerCase(), String(url || '').trim()].join('\u0000');
+    const existing = {};
+    items.rows.filter((r) => !r.Deleted).forEach((r) => (existing[key(String(r.OwnerId), r.Name, r.Url)] = true));
+    const out = [];
+    const unknown = {};
+    const errors = [];
+    let skipped = 0;
+    const now = new Date();
+    values.forEach((r, i) => {
+      const person = String(r[col.person] || '').trim();
+      if (!person && !String(r[col.name] || '').trim()) return; // empty row
+      const ownerId = people[person.toLowerCase()];
+      if (!ownerId) {
+        unknown[person || '(empty)'] = (unknown[person || '(empty)'] || 0) + 1;
+        return;
+      }
+      let clean;
+      try {
+        clean = cleanItem_({
+          name: r[col.name],
+          price: r[col.price],
+          url: r[col.link],
+          remarks: r[col.remarks],
+          category: r[col.category],
+        });
+      } catch (e) {
+        errors.push('Row ' + (i + 2) + ': ' + (e.message || e));
+        return;
+      }
+      const k = key(ownerId, clean.Name, clean.Url);
+      if (existing[k]) {
+        skipped++;
+        return;
+      }
+      existing[k] = true;
+      out.push(rowValues_(SHEETS.items, Object.assign({ Id: newId_(), OwnerId: ownerId, Created: now, Updated: now, Deleted: '' }, clean)));
+    });
+    if (out.length) {
+      items.sh.getRange(items.sh.getLastRow() + 1, 1, out.length, SHEETS.items.headers.length).setValues(out);
+    }
+    return { added: out.length, skipped: skipped, unknown: unknown, errors: errors };
+  });
+
+  let msg = result.added + ' items imported.';
+  if (result.skipped) msg += '\n' + result.skipped + ' skipped (already on the list).';
+  const unk = Object.keys(result.unknown);
+  if (unk.length) msg += '\nUnknown people (not in the People tab): ' + unk.map((n) => n + ' (' + result.unknown[n] + ')').join(', ');
+  if (result.errors.length) msg += '\nProblems:\n' + result.errors.slice(0, 10).join('\n');
+  msg += '\n\nYou can delete the Import tab now.';
+  ui.alert(msg);
 }
 
 function setupSheets() {

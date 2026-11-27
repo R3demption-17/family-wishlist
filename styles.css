@@ -192,6 +192,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .item-link:hover { color: var(--accent-hover); }
 .item-link svg { width: 13px; height: 13px; flex: none; }
 .item-remarks { margin: 6px 0 0; font-size: 13.5px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.inline-link { color: var(--accent-hover); text-decoration: none; font-weight: 500; white-space: nowrap; }
+.inline-link:hover { text-decoration: underline; }
 .item-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .item.is-taken { opacity: 0.6; }
 .item.is-mine { border-color: rgba(62, 207, 142, 0.35); background: linear-gradient(90deg, rgba(62, 207, 142, 0.06), var(--surface) 60%); }

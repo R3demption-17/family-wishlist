@@ -130,6 +130,23 @@
     try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; }
   }
 
+  /* Text with http(s) links turned into safe <a> elements showing the shop name. */
+  function linkify(text) {
+    const parts = [];
+    const re = /https?:\/\/[^\s<>"]+/gi;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      let url = m[0];
+      const trail = url.match(/[.,;:!?)\]]+$/);
+      if (trail) url = url.slice(0, -trail[0].length);
+      if (m.index > last) parts.push(text.slice(last, m.index));
+      parts.push(h('a', { class: 'inline-link', href: url, target: '_blank', rel: 'noopener noreferrer', title: url }, hostOf(url), ' ↗'));
+      last = m.index + url.length;
+    }
+    if (last < text.length) parts.push(text.slice(last));
+    return parts;
+  }
+
   const AVATAR_COLORS = ['#ff8a95', '#ffd36b', '#6be0a8', '#7cc4ff', '#c3a6ff', '#ffb27a', '#5fe0d6', '#f29be0'];
   function avatar(name, small) {
     let hsh = 0;
@@ -386,7 +403,7 @@
       h('div', { class: 'item-main' },
         h('div', { class: 'item-title' }, it.name),
         meta.length ? h('div', { class: 'item-meta' }, meta) : null,
-        it.remarks ? h('p', { class: 'item-remarks' }, it.remarks) : null),
+        it.remarks ? h('p', { class: 'item-remarks' }, linkify(it.remarks)) : null),
       actions && actions.length ? h('div', { class: 'item-actions' }, actions) : null);
   }
 
