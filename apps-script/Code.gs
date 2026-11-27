@@ -337,9 +337,13 @@ function writeRow_(t, row, obj) {
   t.sh.getRange(row, 1, 1, t.def.headers.length).setValues([rowValues_(t.def, obj)]);
 }
 
-/** Stop text like "=IMPORTXML(...)" from being treated as a formula. */
+/**
+ * Store every text value as plain text. Without the leading apostrophe Sheets
+ * would turn "87927519e7" into a number, "5-10" into a date and "=..." into a
+ * formula. The apostrophe itself is not stored.
+ */
 function safe_(v) {
-  if (typeof v === 'string' && /^[=+\-@]/.test(v)) return "'" + v;
+  if (typeof v === 'string' && v !== '') return "'" + v;
   return v;
 }
 
@@ -564,7 +568,7 @@ function refreshPeople() {
     const code = r.Code ? String(r.Code) : newCode_();
     const active = r.Active === '' ? true : isActive_(r.Active);
     const link = site ? site + '#k=' + code : '(set the website address first)';
-    return [id, safe_(String(r.Name)), code, active, link];
+    return [safe_(id), safe_(String(r.Name)), safe_(code), active, link];
   });
   t.sh.getRange(2, 1, values.length, 5).setValues(values);
   t.sh.getRange(2, 4, values.length, 1).insertCheckboxes();
