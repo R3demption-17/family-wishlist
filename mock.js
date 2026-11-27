@@ -45,6 +45,18 @@
     if (!me) return err('This link is not valid (anymore). Ask for a new one.', 'auth');
     const live = db.items.filter((i) => !i.deleted);
     const mine = () => live.filter((i) => i.ownerId === me.id).map(pub);
+    db.extras = db.extras || [];
+    const nameOf = (id) => (db.people.find((p) => p.id === id) || {}).name || 'Someone';
+    const gifts = () => db.claims.filter((c) => c.claimerId === me.id).map((c) => {
+      const it = db.items.find((i) => i.id === c.itemId);
+      return Object.assign(it ? pub(it) : { id: c.itemId, name: '(item no longer exists)', price: null, url: '', remarks: '', category: '' }, {
+        ownerId: it ? it.ownerId : '', ownerName: it ? nameOf(it.ownerId) : 'Someone', removed: !it || !!it.deleted,
+        others: it && it.multi ? db.claims.filter((x) => x.itemId === it.id && x.claimerId !== me.id).length : 0,
+      });
+    }).concat(db.extras.filter((e) => e.giverId === me.id).map((e) => ({
+      id: e.id, name: e.name, price: e.price, url: e.url, remarks: e.remarks, category: '', multi: false,
+      extra: true, others: 0, ownerId: e.recipientId, ownerName: nameOf(e.recipientId), removed: false,
+    })));
 
     switch (req.action) {
       case 'session': {
@@ -52,7 +64,7 @@
         return {
           ok: true,
           me: { id: me.id, name: me.name },
-          stats: { myItems: count(me.id), myGifts: db.claims.filter((c) => c.claimerId === me.id).length },
+          stats: { myItems: count(me.id), myGifts: db.claims.filter((c) => c.claimerId === me.id).length + db.extras.filter((e) => e.giverId === me.id).length },
           people: db.people.filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name, count: count(p.id) })),
         };
       }
@@ -119,17 +131,32 @@
         return { ok: true, claim: null };
       }
       case 'gifts':
-        return {
-          ok: true,
-          gifts: db.claims.filter((c) => c.claimerId === me.id).map((c) => {
-            const it = db.items.find((i) => i.id === c.itemId);
-            const owner = it && db.people.find((p) => p.id === it.ownerId);
-            return Object.assign(it ? pub(it) : { id: c.itemId, name: '(item no longer exists)', price: null, url: '', remarks: '', category: '' }, {
-              ownerId: it ? it.ownerId : '', ownerName: owner ? owner.name : 'Someone', removed: !it || !!it.deleted,
-              others: it && it.multi ? db.claims.filter((x) => x.itemId === it.id && x.claimerId !== me.id).length : 0,
-            });
-          }),
-        };
+        return { ok: true, gifts: gifts() };
+      case 'saveExtra': {
+        const x = req.extra || {};
+        if (x.recipientId === me.id) return err('Choose someone else.');
+        if (!db.people.some((p) => p.id === x.recipientId)) return err('This person is not on the list.');
+        const name = String(x.name || '').trim();
+        if (!name) return err('Name is required.');
+        const price = String(x.price ?? '').trim() === '' ? null : Number(String(x.price).replace(',', '.'));
+        if (price !== null && !(price >= 0)) return err('Price must be a positive number.');
+        let url = String(x.url || '').trim();
+        if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+        const fields = { recipientId: x.recipientId, name, price, url, remarks: String(x.remarks || '').trim() };
+        if (x.id) {
+          const e = db.extras.find((e) => e.id === x.id && e.giverId === me.id);
+          if (!e) return err('That gift no longer exists.');
+          Object.assign(e, fields);
+        } else {
+          db.extras.push(Object.assign({ id: 'x' + db.nextId++, giverId: me.id }, fields));
+        }
+        save(db);
+        return { ok: true, gifts: gifts() };
+      }
+      case 'deleteExtra':
+        db.extras = db.extras.filter((e) => !(e.id === req.id && e.giverId === me.id));
+        save(db);
+        return { ok: true, gifts: gifts() };
       default:
         return err('Unknown action.');
     }

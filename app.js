@@ -639,7 +639,8 @@
   function renderGifts(lo) {
     load('gifts', () => api('gifts').then((d) => d.gifts), (gifts) => {
       const head = h('div', { class: 'page-head' },
-        h('div', null, h('h1', null, t('gifts.title')), h('p', null, t('gifts.sub'))));
+        h('div', null, h('h1', null, t('gifts.title')), h('p', null, t('gifts.sub'))),
+        session.people.length ? h('button', { class: 'btn btn-primary', onclick: () => openExtraDialog(null) }, icon('plus'), t('extra.add')) : null);
       if (!gifts.length) {
         return show(head, h('div', { class: 'empty' },
           h('div', { class: 'big' }, '🎁'),
@@ -666,6 +667,13 @@
               h('span', { class: 'count' }, String(list.length)),
               sub ? h('span', { class: 'subtotal' }, money(sub)) : null),
             h('div', { class: 'list' }, list.map((g) => {
+              if (g.extra) {
+                return itemRow(g, [
+                  h('span', { class: 'pill pill-group' }, t('extra.pill')),
+                  h('button', { class: 'btn btn-ghost', onclick: () => openExtraDialog(g), 'aria-label': t('mine.editAria', { name: g.name }) }, icon('edit'), t('mine.edit')),
+                  h('button', { class: 'btn btn-ghost btn-danger', onclick: (ev) => removeExtra(g, ev.currentTarget), 'aria-label': t('mine.removeAria', { name: g.name }) }, icon('trash'), t('mine.remove')),
+                ]);
+              }
               const shown = g.ownerId ? g : Object.assign({}, g, { name: t('gifts.unknownItem') });
               return itemRow(shown, [
                 g.removed ? h('span', { class: 'pill pill-warn' }, t('gifts.removedPill')) : null,
@@ -686,6 +694,91 @@
         if (idx >= 0) gifts.splice(idx, 1);
         cache.delete('person:' + g.ownerId);
         toast(g.removed ? t('gifts.dismissed') : t('claim.undone'), 'success');
+        refreshSession();
+        if (parseRoute().name === 'gifts') renderGifts({ cacheOnly: true });
+      } catch (e) { handleError(e); }
+    });
+  }
+
+  /* Gifts bought outside anyone's list: private to the giver. */
+  function openExtraDialog(extra) {
+    const editing = !!extra;
+    const opt = () => h('span', { class: 'opt' }, t('common.optional'));
+    const people = [...session.people].sort((a, b) => a.name.localeCompare(b.name));
+    const forSel = h('select', { class: 'select', id: 'x-for' },
+      h('option', { value: '' }, t('extra.forPh')),
+      people.map((p) => h('option', { value: p.id }, p.name)));
+    const name = h('input', { class: 'input', id: 'x-name', maxlength: '200', autocomplete: 'off' });
+    const price = h('input', { class: 'input', id: 'x-price', inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' });
+    const url = h('input', { class: 'input', id: 'x-url', type: 'url', maxlength: '2000', autocomplete: 'off', placeholder: 'https://…' });
+    const remarks = h('textarea', { class: 'textarea', id: 'x-remarks', maxlength: '2000' });
+    const forErr = h('div', { class: 'field-error', role: 'alert' });
+    const nameErr = h('div', { class: 'field-error', role: 'alert' });
+    const formErr = h('div', { class: 'field-error', role: 'alert' });
+    if (extra) {
+      forSel.value = extra.ownerId;
+      name.value = extra.name || '';
+      price.value = typeof extra.price === 'number' ? String(extra.price).replace('.', ',') : '';
+      url.value = extra.url || '';
+      remarks.value = extra.remarks || '';
+    }
+    const saveBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, editing ? t('form.save') : t('extra.add'));
+    const dlg = h('dialog', { class: 'modal', 'aria-labelledby': 'xdlg-title' });
+    const form = h('form', {
+      novalidate: true,
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        forErr.textContent = ''; nameErr.textContent = ''; formErr.textContent = '';
+        [forSel, name, price].forEach((el) => el.classList.remove('is-invalid'));
+        if (!forSel.value) { forErr.textContent = t('extra.forRequired'); forSel.classList.add('is-invalid'); forSel.focus(); return; }
+        if (!name.value.trim()) { nameErr.textContent = t('form.nameRequired'); name.classList.add('is-invalid'); name.focus(); return; }
+        const p = price.value.trim().replace(/[€\s]/g, '').replace(',', '.');
+        if (p && !(Number(p) >= 0)) { formErr.textContent = t('form.priceInvalid'); price.classList.add('is-invalid'); price.focus(); return; }
+        const payload = { id: extra ? extra.id : undefined, recipientId: forSel.value, name: name.value.trim(), price: p, url: url.value.trim(), remarks: remarks.value.trim() };
+        await busy(saveBtn, async () => {
+          try {
+            const d = await api('saveExtra', { extra: payload });
+            cache.set('gifts', d.gifts);
+            dlg.close();
+            if (parseRoute().name === 'gifts') renderGifts({ cacheOnly: true });
+            toast(editing ? t('extra.saved') : t('extra.added'), 'success');
+            refreshSession();
+          } catch (e) {
+            if (e.code === 'auth') { dlg.close(); handleError(e); } else formErr.textContent = e.message;
+          }
+        });
+      },
+    },
+    h('div', { class: 'modal-head' },
+      h('h2', { id: 'xdlg-title' }, editing ? t('extra.editTitle') : t('extra.title')),
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('common.close'), onclick: () => dlg.close() }, icon('x'))),
+    h('div', { class: 'modal-body' },
+      h('p', { class: 'modal-intro' }, t('extra.intro')),
+      h('div', { class: 'field' }, h('label', { for: 'x-for' }, t('extra.for')), forSel, forErr),
+      h('div', { class: 'field' }, h('label', { for: 'x-name' }, t('form.name')), name, nameErr),
+      h('div', { class: 'field' }, h('label', { for: 'x-price' }, t('form.price'), ' ', opt()),
+        h('div', { class: 'input-prefix' }, h('span', null, '€'), price)),
+      h('div', { class: 'field' }, h('label', { for: 'x-url' }, t('form.link'), ' ', opt()), url),
+      h('div', { class: 'field' }, h('label', { for: 'x-remarks' }, t('form.remarks'), ' ', opt()), remarks),
+      formErr),
+    h('div', { class: 'modal-foot' },
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, t('common.cancel')),
+      saveBtn));
+    dlg.append(form);
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+    (extra ? name : forSel).focus();
+  }
+
+  async function removeExtra(g, btn) {
+    const ok = await confirmDialog({ title: t('extra.removeTitle'), body: t('extra.removeBody', { name: g.name }), confirm: t('mine.remove') });
+    if (!ok) return;
+    await busy(btn, async () => {
+      try {
+        const d = await api('deleteExtra', { id: g.id });
+        cache.set('gifts', d.gifts);
+        toast(t('extra.removed'), 'success');
         refreshSession();
         if (parseRoute().name === 'gifts') renderGifts({ cacheOnly: true });
       } catch (e) { handleError(e); }

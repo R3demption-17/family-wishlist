@@ -16,7 +16,15 @@ const SHEETS = {
     headers: ['Id', 'OwnerId', 'Name', 'Price', 'Url', 'Remarks', 'Category', 'Created', 'Updated', 'Deleted', 'Multi'],
   },
   claims: { name: 'Claims', headers: ['ItemId', 'ClaimerId', 'ClaimedAt'] },
+  // Gifts someone bought that are not on the recipient's list. Only the giver sees them.
+  extras: {
+    name: 'Extras',
+    headers: ['Id', 'GiverId', 'RecipientId', 'Name', 'Price', 'Url', 'Remarks', 'Created', 'Updated'],
+    autoCreate: true,
+  },
 };
+
+const MAX_EXTRAS_PER_PERSON = 300;
 
 const MAX_ITEMS_PER_PERSON = 200;
 
@@ -75,6 +83,16 @@ function handle_(req) {
       });
     case 'gifts':
       return { ok: true, gifts: gifts_(me) };
+    case 'saveExtra':
+      return withLock_(() => {
+        saveExtra_(me, req.extra || {});
+        return { ok: true, gifts: gifts_(me) };
+      });
+    case 'deleteExtra':
+      return withLock_(() => {
+        deleteExtra_(me, String(req.id || ''));
+        return { ok: true, gifts: gifts_(me) };
+      });
     default:
       throw new UserError('Unknown action.');
   }
@@ -95,7 +113,9 @@ function session_(me) {
     me: { id: me.id, name: me.name },
     stats: {
       myItems: counts[me.id] || 0,
-      myGifts: claims.filter((c) => String(c.ClaimerId) === me.id).length,
+      myGifts:
+        claims.filter((c) => String(c.ClaimerId) === me.id).length +
+        table_('extras').rows.filter((e) => String(e.GiverId) === me.id).length,
     },
     people: people
       .filter((p) => p.id !== me.id)
@@ -206,7 +226,18 @@ function gifts_(me) {
   const items = {};
   table_('items').rows.forEach((r) => (items[String(r.Id)] = r));
   const claims = claimsByItem_();
-  return table_('claims')
+  const extras = table_('extras')
+    .rows.filter((e) => String(e.GiverId) === me.id)
+    .map((e) =>
+      Object.assign(itemPub_(e), {
+        extra: true,
+        others: 0,
+        ownerId: String(e.RecipientId),
+        ownerName: people[String(e.RecipientId)] || 'Someone',
+        removed: false,
+      })
+    );
+  const claimed = table_('claims')
     .rows.filter((c) => String(c.ClaimerId) === me.id)
     .map((c) => {
       const r = items[String(c.ItemId)];
@@ -221,6 +252,33 @@ function gifts_(me) {
         claimedAt: c.ClaimedAt instanceof Date ? c.ClaimedAt.toISOString() : String(c.ClaimedAt || ''),
       });
     });
+  return claimed.concat(extras);
+}
+
+/** Add or edit a gift that is not on the recipient's list (only the giver sees it). */
+function saveExtra_(me, input) {
+  const recipientId = String(input.recipientId || '');
+  if (recipientId === me.id) throw new UserError('Choose someone else.');
+  if (!listPeople_().some((p) => p.id === recipientId)) throw new UserError('This person is not on the list.');
+  const clean = cleanItem_(input);
+  const fields = { RecipientId: recipientId, Name: clean.Name, Price: clean.Price, Url: clean.Url, Remarks: clean.Remarks };
+  const t = table_('extras');
+  const now = new Date();
+  if (input.id) {
+    const r = t.rows.find((x) => String(x.Id) === String(input.id) && String(x.GiverId) === me.id);
+    if (!r) throw new UserError('That gift no longer exists.');
+    writeRow_(t, r._row, Object.assign({}, r, fields, { Updated: now }));
+  } else {
+    const mine = t.rows.filter((x) => String(x.GiverId) === me.id).length;
+    if (mine >= MAX_EXTRAS_PER_PERSON) throw new UserError('Your gift list is full.');
+    appendRow_(t, Object.assign({ Id: newId_(), GiverId: me.id, Created: now, Updated: now }, fields));
+  }
+}
+
+function deleteExtra_(me, id) {
+  const t = table_('extras');
+  const r = t.rows.find((x) => String(x.Id) === id && String(x.GiverId) === me.id);
+  if (r) t.sh.deleteRow(r._row);
 }
 
 /* ------------------------------------------------------------------ */
@@ -303,7 +361,12 @@ function UserError(message, code) {
 
 function table_(key) {
   const def = SHEETS[key];
-  const sh = SpreadsheetApp.getActive().getSheetByName(def.name);
+  let sh = SpreadsheetApp.getActive().getSheetByName(def.name);
+  if (!sh && def.autoCreate) {
+    sh = SpreadsheetApp.getActive().insertSheet(def.name);
+    sh.getRange(1, 1, 1, def.headers.length).setValues([def.headers]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
   if (!sh) throw new UserError('The wishlist is not set up yet (missing "' + def.name + '" sheet).');
   const values = sh.getDataRange().getValues();
   let headers = (values.shift() || []).map(String);
